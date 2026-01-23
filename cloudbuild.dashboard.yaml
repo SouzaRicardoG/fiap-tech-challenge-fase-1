@@ -1,0 +1,6 @@
+# cloudbuild.dashboard.yaml
+steps:
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['build', '-t', '${_IMAGE_TAG}', '-f', 'Dockerfile.dashboard', '.']
+images:
+  - '${_IMAGE_TAG}'

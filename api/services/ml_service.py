@@ -9,10 +9,62 @@ import os
 import numpy as np
 from sqlalchemy.orm import Session
 from api.models.prediction_log import PredictionLog
+import tempfile
+from google.cloud import storage
 
 logger = logging.getLogger(__name__)
 
-MODEL_PATH = "model_iris.pkl"
+# Nome do arquivo e do Bucket
+MODEL_FILENAME = "model_iris.pkl"
+GCS_BUCKET_NAME = os.getenv("GCS_BUCKET_NAME") 
+
+def get_storage_client():
+    return storage.Client()
+
+def save_model_to_gcs(model):
+    """Salva o modelo no GCS se o bucket estiver configurado, senão local."""
+    if GCS_BUCKET_NAME:
+        try:
+            client = get_storage_client()
+            bucket = client.bucket(GCS_BUCKET_NAME)
+            blob = bucket.blob(MODEL_FILENAME)
+            
+            # Usamos um arquivo temporário para salvar o joblib e depois subir
+            with tempfile.NamedTemporaryFile() as tmp:
+                joblib.dump(model, tmp.name)
+                blob.upload_from_filename(tmp.name)
+            
+            logger.info(f"Modelo salvo no Bucket GCS: {GCS_BUCKET_NAME}/{MODEL_FILENAME}")
+        except Exception as e:
+            logger.error(f"Erro ao salvar no GCS: {e}")
+            raise e
+    else:
+        # Fallback local
+        joblib.dump(model, MODEL_FILENAME)
+        logger.info("Modelo salvo localmente (GCS não configurado).")
+
+def load_model_from_gcs():
+    """Carrega o modelo do GCS ou local."""
+    if GCS_BUCKET_NAME:
+        try:
+            client = get_storage_client()
+            bucket = client.bucket(GCS_BUCKET_NAME)
+            blob = bucket.blob(MODEL_FILENAME)
+            
+            # Baixa para um tempfile e carrega
+            with tempfile.NamedTemporaryFile(delete=False) as tmp:
+                blob.download_to_filename(tmp.name)
+                model = joblib.load(tmp.name)
+            
+            return model
+        except Exception as e:
+            # Se não achar no bucket, tenta local (caso esteja rodando localmente)
+            if os.path.exists(MODEL_FILENAME):
+                return joblib.load(MODEL_FILENAME)
+            raise FileNotFoundError(f"Modelo não encontrado no GCS nem localmente: {e}")
+    else:
+        return joblib.load(MODEL_FILENAME)
+    
 
 def get_iris_training_data():
     """
@@ -80,14 +132,14 @@ def train_model():
         accuracy = accuracy_score(y_test, predictions)
         
         # 5. Salvar (Pickle)
-        joblib.dump(model, MODEL_PATH)
+        save_model_to_gcs(model)
         
         logger.info(f"Modelo treinado com sucesso! Acurácia: {accuracy}")
         
         return {
-            "message": "Modelo treinado e salvo com sucesso.",
+            "message": "Modelo treinado e salvo no Cloud Storage.",
             "accuracy": accuracy,
-            "model_path": MODEL_PATH
+            "model_path": f"Modelo salvo no Bucket GCS: {GCS_BUCKET_NAME}/{MODEL_FILENAME}"
         }
         
     except Exception as e:
@@ -99,14 +151,13 @@ def predict_single(sepal_length, sepal_width, petal_length, petal_width, db: Ses
     Carrega o modelo salvo e faz a predição para um único registro.
     """
     # 1. Verificar se o modelo existe
-    if not os.path.exists(MODEL_PATH):
-        raise FileNotFoundError("Modelo não encontrado. Execute o endpoint /train-model primeiro.")
+    # Validação esta dentro da função load_model_from_gcs
 
     try:
         # 2. Carregar o Modelo
         # Em produção de alta escala, carregaríamos isso na memória global no startup do app
         # para não ler disco a cada request. Mas para este MVP, ler aqui é seguro.
-        model = joblib.load(MODEL_PATH)
+        model = load_model_from_gcs()
         
         # 3. Preparar os dados (O sklearn espera uma matriz 2D: [[v1, v2, v3, v4]])
         input_data = np.array([[sepal_length, sepal_width, petal_length, petal_width]])
@@ -142,6 +193,10 @@ def predict_single(sepal_length, sepal_width, petal_length, petal_width, db: Ses
             "predicted_label": label,
             "probability": round(confidence, 4)
         }
+    
+    except FileNotFoundError:
+        # Captura erro específico se o modelo não estiver no bucket nem local
+        raise FileNotFoundError("Modelo não encontrado no Bucket GCS. Execute o endpoint /train-model primeiro.")
 
     except Exception as e:
         logger.error(f"Erro na predição: {e}")
