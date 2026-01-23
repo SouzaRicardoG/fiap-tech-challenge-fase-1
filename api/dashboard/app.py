@@ -4,10 +4,16 @@ import pandas as pd
 import streamlit as st
 from prometheus_client.parser import text_string_to_metric_families
 
-API_METRICS_URL = os.getenv("API_METRICS_URL", "http://localhost:8000/metrics")
+API_METRICS_URL = os.getenv("API_METRICS_URL")
 
 st.set_page_config(page_title="Tech Challenge - Monitoramento", layout="wide")
 st.title("📈 Monitoramento & Analytics")
+
+# Validação de Segurança: Se a variável não foi passada, paramos o app e avisamos.
+if not API_METRICS_URL:
+    st.error("ERRO CRÍTICO: A variável de ambiente 'API_METRICS_URL' não foi configurada.")
+    st.info("No deploy, use: --set-env-vars API_METRICS_URL=https://sua-api.run.app/metrics")
+    st.stop() 
 
 @st.cache_data(ttl=5)
 def fetch_metrics_text() -> str:
