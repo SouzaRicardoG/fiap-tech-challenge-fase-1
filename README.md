@@ -25,6 +25,7 @@ Como banco de Dados, utilizamos o Cloud SQL for PostegreSQL - Solução gerencia
 
 ## Deploy no Google Cloud
 [Deploy da API (Swagger/OpenAPI)](https://api-tech-service-1032980404468.us-central1.run.app)
+
 [Deploy do Dasboard](https://dashboard-tech-1032980404468.us-central1.run.app)
 
 ### Pré-requisitos
@@ -246,7 +247,23 @@ echo $DASH_URL
 ```
 
 ## Excluir os recursos e limpar o ambiente
+Se desejar excluir os recursos criados, seguir os passos a seguir para fazer um limpeza completa de todos os recursos que criamos.
 
+01. 👉💻 Faça login na console:
+```bash
+gcloud auth login
+```
+
+02. 👉💻 Mudar a permissão do script de limpeza:
+```bash
+cd ~/fiap-tech-challenge-fase-1
+chmod 755 cleanup.sh
+```
+
+03. 👉💻 Executar script de limpeza:
+```bash
+./cleanup.sh
+```
 
 ## Links de Acesso
 
