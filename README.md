@@ -1,6 +1,10 @@
-# Tech Challenge - Fase 1
+# Tech Challenge - Fase 1 - Deploy Google Cloud
 
-API desenvolvida com FastAPI e PostgreSQL para o Tech Challenge da FIAP.
+API desenvolvida com FastAPI e PostgreSQL para o Tech Challenge da FIAP. 
+Para disponibilizar As APIs e o Dashboard utilizamos o Cloud Run - Solução Geranciada de containers. 
+Como banco de Dados, utilizamos o Cloud SQL for PostegreSQL - Solução gerenciada de Banco de Dados.
+
+** Importante, ao utilizar a aplicação a primeira vez, ela pode demorar para responder, uma vez que o Cloud Run esta configurado para desligar o container quando não ha requisição.
 
 ## Integrantes do grupo:
 
@@ -19,18 +23,22 @@ API desenvolvida com FastAPI e PostgreSQL para o Tech Challenge da FIAP.
 ## Documento arquitetural
 [📄 Plano Arquitetural - FIAP Tech Challenge Fase 1](https://github.com/FIAP-8MLET-GRUPO-4/fiap-tech-challenge-fase-1/blob/ef6b432cab7e7977a511730e3acb9f7c56b9275a/docs/FIAP-TECH-CHALLANGE-1-PLANO-ARQUITETURAL.pdf)
 
-## Deploy no Render
-[Deploy da API (Swagger / OpenAPI)](https://fiap-tech-challenge-fase-1.onrender.com/docs#/)
+## Deploy no Google Cloud
 
-## Pré-requisitos
 
-### Para execução com Docker (recomendado)
-- [Docker](https://docs.docker.com/get-docker/)
-- [Docker Compose](https://docs.docker.com/compose/install/)
+### Pré-requisitos
 
-### Para execução local
-- Python 3.12+
-- PostgreSQL 17+
+### Criar conta no Google Cloud.
+Siga o video tutorial para criar uma conta com $300 gratuitos.
+- [Tutorial](https://www.youtube.com/watch?v=60JwkfQjRmE)
+
+### Acessar a Console do Google Cloud
+1. Acesse o link da Console do Google e faça login: https://console.cloud.google.com/
+
+2. 👉Clique em Ativar o Cloud Shell na parte de cima do console do Google Cloud (é o ícone em forma de terminal na parte de cima do painel do Cloud Shell)
+
+Sera aberto um terminal linux.
+
 
 ## Configuração
 
