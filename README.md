@@ -36,92 +36,220 @@ Siga o video tutorial para criar uma conta com $300 gratuitos.
 1. Acesse o link da Console do Google e faça login: https://console.cloud.google.com/
 
 2. 👉Clique em Ativar o Cloud Shell na parte de cima do console do Google Cloud (é o ícone em forma de terminal na parte de cima do painel do Cloud Shell)
+https://github.com/SouzaRicardoG/fiap-tech-challenge-fase-1/blob/main/docs/03-01-cloud-shell_856.png
 
 Sera aberto um terminal linux.
 
+## Deploy da API no Cloud Run
 
-## Configuração
+Siga os passos a seguir no Terminal do Cloud Shell:
 
-1. Clone o repositório:
+1. 👉💻 Clone o projeto fiap-tech-challenge-fase-1 do GitHub:
 ```bash
-git clone <url-do-repositorio>
+git clone https://github.com/SouzaRicardoG/fiap-tech-challenge-fase-1.git
 cd fiap-tech-challenge-fase-1
 ```
 
-2. Crie o arquivo de variáveis de ambiente:
+2. 👉💻 Execute o comando a seguir para ativar as APIs do Google Cloud necessárias:
 ```bash
-cp .env.example .env
+gcloud services enable  servicenetworking.googleapis.com \
+   compute.googleapis.com \
+   cloudbuild.googleapis.com \
+   artifactregistry.googleapis.com
+
 ```
 
-3. (Opcional) Edite o arquivo `.env` para personalizar as configurações.
-
-## Execução
-
-### Com Docker (Padrão)
-
-Inicie todos os serviços (PostgreSQL + API):
+3. 👉💻 Defina todas as variáveis de ambiente necessárias:
 ```bash
-docker compose up -d
+export PROJECT_ID=$(gcloud config get project)
+export PROJECT_NUMBER=$(gcloud projects describe ${PROJECT_ID} --format="value(projectNumber)")
+export REGION="us-central1"
+export DB_INSTANCE_NAME="tech-db-instance"
+export DB_NAME="tech_challenge"
+export DB_USER="tech-user"
+export DB_PASS="techuser123" # Senha do usuário do banco
+export BUCKET_NAME="${PROJECT_ID}-ml-models"
+export SERVICE_NAME="api-tech-service"
+export REPO_NAME="tech-repo"
+export SERVICE_NAME_DASH="dashboard-tech"
+export IMAGE_URL_DASH="$REGION-docker.pkg.dev/$PROJECT_ID/$REPO_NAME/$SERVICE_NAME_DASH:v1"
+
 ```
 
-Para visualizar os logs:
+4. 👉💻 Vamos reservar um bloco de IPs para CloudSQL:
 ```bash
-docker compose logs -f
+gcloud compute addresses create google-managed-services-default \
+    --global \
+    --purpose=VPC_PEERING \
+    --prefix-length=16 \
+    --description="Peering for Google Cloud SQL" \
+    --network=default
 ```
 
-Para parar os serviços:
+5. 👉💻 Vamos criar a conexão de serviço:
 ```bash
-docker compose down
+gcloud services vpc-peerings connect \
+    --service=servicenetworking.googleapis.com \
+    --ranges=google-managed-services-default \
+    --network=default
 ```
 
-Para parar e remover os volumes (apaga dados do banco):
+6. 👉💻 Vamos cria o storage:
 ```bash
-docker compose down -v
+gcloud storage buckets create gs://$BUCKET_NAME --location=$REGION
 ```
 
-### Sem Docker (Terminal)
-
-1. Crie e ative um ambiente virtual:
+7. 👉💻 Vamos criar instância CloudSQL (pode demorar uns minutos):
 ```bash
-python -m venv venv
-source venv/bin/activate  # Linux/macOS
-# ou
-venv\Scripts\activate  # Windows
+gcloud sql instances create $DB_INSTANCE_NAME \
+    --database-version=POSTGRES_17 \
+    --tier=db-g1-small \
+    --region=$REGION \
+    --edition=enterprise \
+    --no-assign-ip \
+    --network=default \
+	--no-storage-auto-increase \
+	--no-retain-backups-on-delete
 ```
 
-2. Instale as dependências:
+8. 👉💻 Vamos criar o banco de dados dentro da instância:
 ```bash
-pip install -r requirements.txt
+gcloud sql databases create $DB_NAME --instance=$DB_INSTANCE_NAME
 ```
 
-3. Configure o PostgreSQL localmente e ajuste o `DATABASE_URL` no arquivo `.env`:
-```
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/tech_challenge
-```
-
-4. Inicialize o banco de dados:
+9. 👉💻 Vamos Criar Usuário de banco (Autenticação Nativa por enquanto, para simplificar o Connector):
 ```bash
-python main.py
+gcloud sql users create $DB_USER \
+    --instance=$DB_INSTANCE_NAME \
+    --password=$DB_PASS
 ```
 
-5. Execute a aplicação:
+10. 👉💻 Vamos dar as permissões necessarias para as service accounts:
 ```bash
-uvicorn main:app --reload
+# Dar permissão de Storage Admin (ou Object Admin) para a conta de serviço default
+gcloud projects add-iam-policy-binding $PROJECT_ID \
+    --member="serviceAccount:${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" \
+    --role="roles/storage.objectAdmin"
+
+# Dar permissão de Cloud SQL Client
+gcloud projects add-iam-policy-binding $PROJECT_ID \
+    --member="serviceAccount:${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" \
+    --role="roles/cloudsql.client"
+	
+# Dar permissão de Storage Admin (ou Object Admin) para a conta de serviço default
+gcloud projects add-iam-policy-binding $PROJECT_ID \
+    --member="serviceAccount:${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" \
+    --role="roles/storage.objectAdmin"
+
+# Dar permissão de Cloud SQL Client
+gcloud projects add-iam-policy-binding $PROJECT_ID \
+    --member="serviceAccount:${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" \
+    --role="roles/cloudsql.client"
+
+# Permissão para a conta de serviço do Cloud Build (A padrão)
+gcloud projects add-iam-policy-binding $PROJECT_ID \
+    --member="serviceAccount:${PROJECT_NUMBER}@cloudbuild.gserviceaccount.com" \
+    --role="roles/artifactregistry.writer"
+
+# Permissão para a conta de serviço Compute Engine (Safety net - Garantia)
+gcloud projects add-iam-policy-binding $PROJECT_ID \
+    --member="serviceAccount:${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" \
+    --role="roles/artifactregistry.writer"
+
+# Permissão de Admin do Artifact Registry para garantir (temporário para destravar)
+gcloud projects add-iam-policy-binding $PROJECT_ID \
+    --member="serviceAccount:${PROJECT_NUMBER}@cloudbuild.gserviceaccount.com" \
+    --role="roles/artifactregistry.admin"
 ```
+
+- Aguardar uns 2 minutos para continuar o tutorial - para dar tempo de propagar todas as permissões.
+
+11. 👉💻 Vamos pega a Conection Name do CloudSQL:
+```bash
+export INSTANCE_CONNECTION_NAME=$(gcloud sql instances describe tech-db-instance --format="value(connectionName)")
+```
+
+12. 👉💻 # Vamos criar repositório Docker no Artifacts Repositories:
+```bash
+gcloud artifacts repositories create $REPO_NAME --repository-format=docker --location=$REGION
+```
+
+13. 👉💻 Vamos fazer o Build e Push da imagem:
+```bash
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/$REPO_NAME/$SERVICE_NAME:v1 . --project=$PROJECT_ID
+```
+
+14. 👉💻 Vamos gerar uma chave aleatória para o JWT:
+```bash
+export SECRET_KEY=$(openssl rand -hex 32)
+echo "Sua Secret Key gerada: $SECRET_KEY"
+```
+
+15. 👉💻 Vamos pegar endereço da imagem:
+```bash
+export IMAGE_URL="$REGION-docker.pkg.dev/$PROJECT_ID/$REPO_NAME/$SERVICE_NAME:v1"
+echo $IMAGE_URL
+```
+
+16. 👉💻 Vamos fazer o deploy da imagem no Cloud Run:
+```bash
+gcloud run deploy $SERVICE_NAME \
+    --image $IMAGE_URL \
+    --platform managed \
+    --region $REGION \
+    --allow-unauthenticated \
+    --add-cloudsql-instances $INSTANCE_CONNECTION_NAME \
+    --network default \
+    --set-env-vars "INSTANCE_CONNECTION_NAME=$INSTANCE_CONNECTION_NAME" \
+    --set-env-vars "DB_USER=$DB_USER" \
+    --set-env-vars "DB_PASS=$DB_PASS" \
+    --set-env-vars "DB_NAME=$DB_NAME" \
+    --set-env-vars "USE_CLOUD_SQL_AUTH_PROXY=True" \
+    --set-env-vars "GCS_BUCKET_NAME=$BUCKET_NAME" \
+    --set-env-vars "SECRET_KEY=$SECRET_KEY" \
+    --set-env-vars "LOG_LEVEL=INFO" \
+    --set-env-vars "PYTHONUNBUFFERED=1"
+```
+
+17. 👉💻 Vamos pega a URL da API que foi gerado pelo Cloud Run (Esta é a URL que voce pode usar no Browser):
+```bash
+export API_URL=$(gcloud run services describe $SERVICE_NAME --region $REGION --format 'value(status.url)')
+echo $API_URL
+```
+
+## Deploy da Dashboard no Cloud Run
+
+18. 👉💻 Vamos fazer o Build e push da imagem do Dashboard:
+```bash
+gcloud builds submit --config cloudbuild.dashboard.yaml --substitutions=_IMAGE_TAG=$IMAGE_URL_DASH .
+```
+
+19. 👉💻 Vamos fazer o deploy no Cloud Run:
+```bash
+# 
+gcloud run deploy $SERVICE_NAME_DASH \
+    --image $IMAGE_URL_DASH \
+    --platform managed \
+    --region $REGION \
+    --allow-unauthenticated \
+    --set-env-vars "API_METRICS_URL=$API_URL/metrics"
+```
+
+20. 👉💻 Vamos pega a URL do Dashboard:
+```bash
+export DASH_URL=$(gcloud run services describe $SERVICE_NAME_DASH --region $REGION --format 'value(status.url)')
+echo $DASH_URL
+```
+
 
 ## Links de Acesso
 
-- **API**: http://localhost:8000
-- **Documentação Swagger**: http://localhost:8000/docs
-- **Documentação ReDoc**: http://localhost:8000/redoc
+- **API**: $API_URL
+- **Documentação Swagger**: $API_URL/docs
+- **Documentação ReDoc**: $API_URL/redoc
+- **Dashboard**: $DASH_URL
 
 ## Scrapping
-
-Para iniciar o scraper localmente não é necessario autenticação, execute:
-```bash
-python3 -m scripts.scrape_books --limit 2
-
-```
 
 Para iniciar o scraper pela API, é necessario autenticação, pelo swagger:
 
@@ -133,7 +261,7 @@ Para iniciar o scraper pela API, é necessario autenticação, pelo swagger:
 
 ```bash
 curl -X 'POST' \
-  'http://localhost:8000/scraper/run' \
+  '$API_URL/scraper/run' \
   -H 'accept: application/json' \
   -H 'Authorization: Bearer [YOUR_TOKEN]' \
   -d ''
@@ -147,225 +275,15 @@ A aplicação possui monitoramento nativo com Prometheus e dashboard em Streamli
 - Métricas de performance expostas em `/metrics`
 - Dashboard em Streamlit consumindo métricas em tempo real
 
-### Como executar localmente
-```bash
-uvicorn main:app --reload
-streamlit run api/dashboard/app.py
-```
 
 ### Dashboard
-Acesse seu dashboard em http://localhost:8501
-
-
-## Testes Automatizados
-
-O projeto possui uma suíte completa de testes automatizados com cobertura mínima de 70%.
-
-### Estrutura dos Testes
-
-```
-tests/
-├── conftest.py                       # Fixtures compartilhadas
-├── unit/                             # Testes unitários
-│   ├── test_book_service.py         # Testes do serviço de livros
-│   ├── test_category_service.py     # Testes do serviço de categorias
-│   ├── test_stats_service.py        # Testes do serviço de estatísticas
-│   └── test_health_service.py       # Testes do serviço de saúde
-└── integration/                      # Testes de integração
-    ├── test_auth_endpoints.py       # Testes de autenticação
-    ├── test_book_endpoints.py       # Testes dos endpoints de livros
-    ├── test_category_endpoints.py   # Testes dos endpoints de categorias
-    ├── test_stats_endpoints.py      # Testes dos endpoints de estatísticas
-    ├── test_health_endpoints.py     # Testes do endpoint de saúde
-    └── test_main_endpoints.py       # Testes dos endpoints principais
-```
-
-### Executando os Testes
-
-#### 1. Instalar Dependências de Teste
-
-```bash
-pip install -r requirements.txt
-```
-
-As dependências de teste incluem:
-- `pytest` - Framework de testes
-- `pytest-asyncio` - Suporte para testes assíncronos
-- `pytest-cov` - Cobertura de código
-- `httpx` - Cliente HTTP para testes FastAPI
-- `faker` - Geração de dados de teste
-
-#### 2. Executar Todos os Testes
-
-```bash
-pytest
-```
-
-#### 3. Executar Testes com Cobertura
-
-```bash
-pytest --cov=api --cov-report=term-missing
-```
-
-Para gerar relatório HTML de cobertura:
-```bash
-pytest --cov=api --cov-report=html
-# Abra o arquivo htmlcov/index.html no navegador
-```
-
-#### 4. Executar Testes por Categoria
-
-Apenas testes unitários:
-```bash
-pytest tests/unit/ -m unit
-```
-
-Apenas testes de integração:
-```bash
-pytest tests/integration/ -m integration
-```
-
-#### 5. Executar Testes Específicos
-
-Executar um arquivo específico:
-```bash
-pytest tests/unit/test_book_service.py
-```
-
-Executar um teste específico:
-```bash
-pytest tests/unit/test_book_service.py::TestListBooks::test_list_books_default_pagination
-```
-
-#### 6. Executar com Verbosidade
-
-```bash
-pytest -v  # Modo verbose
-pytest -vv # Modo extra verbose
-```
-
-### Cobertura de Código
-
-O projeto está configurado para exigir uma cobertura mínima de **70%**. Os testes falharão se a cobertura ficar abaixo desse threshold.
-
-Para verificar a cobertura atual:
-```bash
-pytest --cov=api --cov-report=term-missing
-```
-
-### CI/CD - GitHub Actions
-
-Os testes são executados automaticamente em cada push e pull request através do GitHub Actions.
-
-**Workflows configurados**:
-
-#### 1. CI - Testes (`.github/workflows/ci.yml`)
-- ✅ Executa em Ubuntu Latest com Python 3.12
-- ✅ Cache de dependências pip
-- ✅ Execução automática de todos os testes com cobertura
-- ✅ Verificação de qualidade de código (Ruff)
-- ✅ Análise de segurança (Bandit + Safety)
-- ✅ Relatórios de cobertura para Codecov
-- ✅ Triggers: push e pull requests para `main`, `master` e `develop`
-
-#### 2. CD - Deploy (`.github/workflows/cd.yml`)
-- ✅ Deploy automático para Render após CI passar
-- ✅ Integração com Render API
-- ✅ Notificações de status
-
-**Badges de Status** (adicione ao topo do README):
-```markdown
-![CI](https://github.com/SEU-USUARIO/fiap-tech-challenge-fase-1/actions/workflows/ci.yml/badge.svg)
-![CD](https://github.com/SEU-USUARIO/fiap-tech-challenge-fase-1/actions/workflows/cd.yml/badge.svg)
-```
-
-## Deploy no Render
-
-O projeto está configurado para deploy no [Render](https://render.com) com PostgreSQL gerenciado.
-
-### Deploy Automático (Recomendado)
-
-1. **Crie uma conta no Render**: https://render.com
-
-2. **Conecte seu repositório GitHub** ao Render
-
-3. **Use o Blueprint** (render.yaml):
-   - No dashboard do Render, clique em **New** → **Blueprint**
-   - Selecione seu repositório
-   - O Render irá detectar o `render.yaml` e criar automaticamente:
-     - API FastAPI (Web Service)
-     - Dashboard Streamlit (Web Service)
-     - Banco PostgreSQL
-
-4. **Configure os Secrets no GitHub** (opcional, para deploy via API):
-   - `RENDER_API_KEY`: Sua API Key do Render (Settings → API Keys)
-   - `RENDER_SERVICE_ID`: ID do serviço da API (visível na URL do serviço)
-
-### URLs de Produção
-
-Após o deploy, você terá:
-- **API**: `https://fiap-tech-challenge-api.onrender.com`
-- **Dashboard**: `https://fiap-tech-challenge-dashboard.onrender.com`
-- **Swagger**: `https://fiap-tech-challenge-api.onrender.com/docs`
-
-### Variáveis de Ambiente no Render
-
-As seguintes variáveis são configuradas automaticamente via `render.yaml`:
-- `DATABASE_URL` - Conexão com PostgreSQL (auto-injetada)
-- `PYTHON_ENV` - Ambiente de execução
-- `LOG_LEVEL` - Nível de logs
-- `SCRAPER_LIMIT` - Limite de scraping
+Acesse seu dashboard em $DASH_URL
 
 ### Monitoramento
 
 - **Health Check**: `/api/v1/health`
 - **Métricas**: `/metrics` (Prometheus)
-- **Logs**: Disponíveis no dashboard do Render
-
-### Estatísticas dos Testes
-
-- **Total de testes**: 39
-- **Testes unitários**: 17
-- **Testes de integração**: 22
-- **Cobertura mínima**: 70%
-
-### Fixtures Disponíveis
-
-O arquivo `tests/conftest.py` fornece fixtures úteis:
-
-- `db_engine` - Engine SQLite em memória para testes
-- `db_session` - Sessão de banco de dados isolada
-- `client` - Cliente TestClient do FastAPI
-- `test_user` - Usuário de teste pré-criado
-- `test_category` - Categoria de teste
-- `test_book` - Livro de teste com relações
-- `auth_token` - Token JWT válido para autenticação
-- `auth_headers` - Headers HTTP com autenticação
-
-### Escrevendo Novos Testes
-
-Exemplo de teste unitário:
-```python
-import pytest
-from api.services import book_service
-
-@pytest.mark.unit
-def test_list_books(db_session, test_book):
-    books = book_service.list_books(db_session)
-    assert len(books) == 1
-    assert books[0].title == test_book.title
-```
-
-Exemplo de teste de integração:
-```python
-import pytest
-
-@pytest.mark.integration
-def test_get_all_books(client, test_book):
-    response = client.get("/api/v1/books/")
-    assert response.status_code == 200
-    assert len(response.json()) == 1
-```
+- **Logs**: Disponíveis no Cloud Logging da console do Google Cloud
 
 
 ## Estrutura do Projeto
@@ -389,10 +307,16 @@ def test_get_all_books(client, test_book):
 └── .env.example           # Template de variáveis de ambiente
 ```
 
-## Tecnologias
+## Tecnologias Core
 
 - **FastAPI** - Framework web
 - **SQLAlchemy** - ORM
 - **PostgreSQL 17** - Banco de dados
 - **Docker** - Containerização
 - **Uvicorn** - Servidor ASGI
+
+## Tecnologias Google Cloud
+
+- **Cloud Run** - É uma plataforma de serviço totalmente gerenciada que permite executar seu código diretamente na infraestrutura escalável do Google.
+- **CloudSQL** - O Cloud SQL é um serviço de banco de dados relacional totalmente gerenciado fornecido pelo Google Cloud, com suporte para os mecanismos de banco de dados MySQL, PostgreSQL e SQL Server.
+- **Artifact Registry** - Serviço dgerenciador de pacotes universal para todos os artefatos e dependências de compilação.
