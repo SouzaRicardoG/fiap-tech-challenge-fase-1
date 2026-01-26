@@ -24,7 +24,8 @@ Como banco de Dados, utilizamos o Cloud SQL for PostegreSQL - Solução gerencia
 [📄 Plano Arquitetural - FIAP Tech Challenge Fase 1](https://github.com/FIAP-8MLET-GRUPO-4/fiap-tech-challenge-fase-1/blob/ef6b432cab7e7977a511730e3acb9f7c56b9275a/docs/FIAP-TECH-CHALLANGE-1-PLANO-ARQUITETURAL.pdf)
 
 ## Deploy no Google Cloud
-
+[Deploy da API (Swagger/OpenAPI)](https://api-tech-service-1032980404468.us-central1.run.app)
+[Deploy do Dasboard](https://dashboard-tech-1032980404468.us-central1.run.app)
 
 ### Pré-requisitos
 
@@ -51,12 +52,14 @@ cd fiap-tech-challenge-fase-1
 ```
 
 2. 👉💻 Execute o comando a seguir para ativar as APIs do Google Cloud necessárias:
+- Esta operação pode demorar alguns minutos para concluir!
 ```bash
 gcloud services enable  servicenetworking.googleapis.com \
    compute.googleapis.com \
    cloudbuild.googleapis.com \
-   artifactregistry.googleapis.com
-
+   artifactregistry.googleapis.com \
+   sqladmin.googleapis.com \
+   run.googleapis.com
 ```
 
 3. 👉💻 Defina todas as variáveis de ambiente necessárias:
@@ -100,6 +103,7 @@ gcloud storage buckets create gs://$BUCKET_NAME --location=$REGION
 ```
 
 7. 👉💻 Vamos criar instância CloudSQL (pode demorar uns minutos):
+- Esta operação pode demorar alguns minutos para concluir!
 ```bash
 gcloud sql instances create $DB_INSTANCE_NAME \
     --database-version=POSTGRES_17 \
@@ -108,8 +112,8 @@ gcloud sql instances create $DB_INSTANCE_NAME \
     --edition=enterprise \
     --no-assign-ip \
     --network=default \
-	--no-storage-auto-increase \
-	--no-retain-backups-on-delete
+    --no-storage-auto-increase \
+    --no-retain-backups-on-delete
 ```
 
 8. 👉💻 Vamos criar o banco de dados dentro da instância:
@@ -125,6 +129,8 @@ gcloud sql users create $DB_USER \
 ```
 
 10. 👉💻 Vamos dar as permissões necessarias para as service accounts:
+- Esta operação pode demorar alguns minutos para concluir!
+- Após a execução da ultima permissão, aguardar uns 2 minutos para continuar o tutorial - para dar tempo de propagar todas as permissões.
 ```bash
 # Dar permissão de Storage Admin (ou Object Admin) para a conta de serviço default
 gcloud projects add-iam-policy-binding $PROJECT_ID \
@@ -161,8 +167,6 @@ gcloud projects add-iam-policy-binding $PROJECT_ID \
     --member="serviceAccount:${PROJECT_NUMBER}@cloudbuild.gserviceaccount.com" \
     --role="roles/artifactregistry.admin"
 ```
-
-- Aguardar uns 2 minutos para continuar o tutorial - para dar tempo de propagar todas as permissões.
 
 11. 👉💻 Vamos pega a Conection Name do CloudSQL:
 ```bash
@@ -211,13 +215,13 @@ gcloud run deploy $SERVICE_NAME \
     --set-env-vars "PYTHONUNBUFFERED=1"
 ```
 
-17. 👉💻 Vamos pega a URL da API que foi gerado pelo Cloud Run (Esta é a URL que voce pode usar no Browser):
+17. 👉💻 Vamos pegar a URL da API que foi gerado pelo Cloud Run (Esta é a URL que voce pode usar no Browser):
 ```bash
 export API_URL=$(gcloud run services describe $SERVICE_NAME --region $REGION --format 'value(status.url)')
 echo $API_URL
 ```
 
-## Deploy da Dashboard no Cloud Run
+## Deploy do Dashboard
 
 18. 👉💻 Vamos fazer o Build e push da imagem do Dashboard:
 ```bash
@@ -240,6 +244,8 @@ gcloud run deploy $SERVICE_NAME_DASH \
 export DASH_URL=$(gcloud run services describe $SERVICE_NAME_DASH --region $REGION --format 'value(status.url)')
 echo $DASH_URL
 ```
+
+## Excluir os recursos e limpar o ambiente
 
 
 ## Links de Acesso
